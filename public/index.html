@@ -582,6 +582,16 @@
         color: var(--ink-dim);
         white-space: normal;
       }
+      .resume-body a {
+        color: var(--accent);
+        text-decoration: underline;
+        text-underline-offset: 3px;
+      }
+      .resume-body a:hover { color: #fff; }
+      .resume-body a:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+      }
       .resume-body {
         flex: 1 1 auto;
         min-height: 0;
@@ -648,6 +658,9 @@
         }
         .resume-body.is-status { color: #000 !important; }
         .resume-contact-note { color: #444 !important; }
+        /* Print shows links as their visible text only — black, no
+           underline, and the hidden project URLs stay hidden. */
+        .resume-body a { color: #000 !important; text-decoration: none !important; }
       }
 
       /* --------------------------------------------------------- coffee ad */
@@ -2321,9 +2334,60 @@
         var resumeClose = document.getElementById("resume-close");
         var resumePrint = document.getElementById("resume-print");
         var resumeDownload = document.getElementById("resume-download");
-        var CONTACT_NOTE = "(please ask Spudly in the chat interface for my contact info.)";
+        // The contact note is part of the stored résumé text now; the
+        // panel renders that one line in italics and no longer inserts
+        // a copy of its own.
+        var CONTACT_NOTE = "(please ask Spudlet in the chat interface for my contact info.)";
         var resumeCache = null;
         var resumeLoading = false;
+        // Two link forms live in the stored text:
+        //  - A line ending in "⤴<url>" (the PROJECTS list): the text
+        //    before the arrow is the visible label and the URL is only
+        //    the href — it never shows as text.
+        //  - A bare domain or URL anywhere else (the GitHub / Site
+        //    header line): it becomes a link whose visible text stays
+        //    exactly as written.
+        var RESUME_URL_RE = /(https?:\/\/[^\s]+|(?:[a-z0-9-]+\.)+(?:com|net|org|in|io|co|dev|app|ai|edu|gov)(?:\/[^\s]*)?)/gi;
+        function makeResumeLink(label, href) {
+          var a = document.createElement("a");
+          a.href = href;
+          a.target = "_blank";
+          a.rel = "noopener noreferrer";
+          a.textContent = label;
+          return a;
+        }
+        function appendLinkified(parent, line) {
+          var parts = line.split(RESUME_URL_RE);
+          for (var i = 0; i < parts.length; i++) {
+            if (!parts[i]) continue;
+            if (i % 2 === 1) {
+              var token = parts[i];
+              var href = /^https?:\/\//i.test(token) ? token : "https://" + token;
+              parent.appendChild(makeResumeLink(token, href));
+            } else {
+              parent.appendChild(document.createTextNode(parts[i]));
+            }
+          }
+        }
+        function appendResumeLine(parent, line) {
+          var arrow = line.indexOf("\u2934");
+          if (arrow !== -1) {
+            var label = line.slice(0, arrow).replace(/\s+$/, "");
+            var url = line.slice(arrow + 1).trim();
+            if (label && /^https?:\/\/\S+$/.test(url)) {
+              parent.appendChild(makeResumeLink(label, url));
+              return;
+            }
+          }
+          if (line.trim() === CONTACT_NOTE) {
+            var note = document.createElement("span");
+            note.className = "resume-contact-note";
+            note.textContent = line;
+            parent.appendChild(note);
+            return;
+          }
+          appendLinkified(parent, line);
+        }
         function setResumeBody(text, isStatus) {
           resumeBody.classList.toggle("is-status", !!isStatus);
           resumeBody.scrollTop = 0;
@@ -2333,32 +2397,17 @@
             resumeDownload.disabled = true;
             return;
           }
-          // Show the résumé text with the contact note slotted in where
-          // contact details would go: right under the name/location
-          // header lines (the first two non-empty lines). The note is a
-          // separate element, not part of the résumé text itself, so the
-          // Download below can stay byte-for-byte the fetched text.
+          // Render the fetched text line by line (the body's pre-wrap
+          // styling keeps the stored line breaks), turning the stored
+          // link forms into real anchors. The Download button below
+          // still uses the untouched fetched text, URLs visible as
+          // text, exactly as a .txt should be.
           var lines = text.split("\n");
-          var seen = 0;
-          var insertAfter = 0;
-          for (var i = 0; i < lines.length; i++) {
-            if (lines[i].trim() !== "") {
-              seen++;
-              insertAfter = i;
-              if (seen >= 2) break;
-            }
-          }
-          var top = document.createElement("div");
-          top.textContent = lines.slice(0, insertAfter + 1).join("\n");
-          var note = document.createElement("p");
-          note.className = "resume-contact-note";
-          note.textContent = CONTACT_NOTE;
-          var rest = document.createElement("div");
-          rest.textContent = lines.slice(insertAfter + 1).join("\n");
           resumeBody.textContent = "";
-          resumeBody.appendChild(top);
-          resumeBody.appendChild(note);
-          resumeBody.appendChild(rest);
+          for (var i = 0; i < lines.length; i++) {
+            if (i > 0) resumeBody.appendChild(document.createTextNode("\n"));
+            appendResumeLine(resumeBody, lines[i]);
+          }
           resumePrint.disabled = false;
           resumeDownload.disabled = false;
         }
@@ -2635,7 +2684,10 @@
          Playback tries to start on arrival; browsers hold audio until the
          first interaction, so the first pointer, key, touch or scroll
          anywhere on the page starts it if autoplay was blocked. It loops.
-         The lower-left speaker button mutes and unmutes it. */
+         Returning to the page (tab visible again, window refocused, or a
+         back/forward-cache restore) also revives it, since a browser can
+         suspend the audio context while the page sits looping in the
+         background. The lower-left speaker button mutes and unmutes it. */
       (function () {
         "use strict";
         var MIDI_B64 = "TVRoZAAAAAYAAQAFAYBNVHJrAAAHgAD/WAQEAhgIAP9RAwgH6wD/AwRCYXNzAMAgAJApMmCAKQBgkCkygUCAKQCBQJApMoFAgCkAAJArMoFAgCsAAJArMoFAgCsAAJAuMoFAgC4AAJAwMoFAgDAAAJAnMmCAJwBgkCcygUCAJwCBQJAnMoFAgCcAAJArMoFAgCsAAJArMoFAgCsAAJAuMoFAgC4AAJAwMoFAgDAAAJApMmCAKQBgkCkygUCAKQCBQJApMoFAgCkAAJArMoFAgCsAAJArMoFAgCsAAJAuMoFAgC4AAJAwMoFAgDAAAJAnMmCAJwBgkCcygUCAJwCBQJAnMoFAgCcAAJArMoFAgCsAAJArMoFAgCsAAJAuMoFAgC4AAJAwMoFAgDAAAJApMmCAKQBgkCkygUCAKQCBQJApMoFAgCkAAJArMoFAgCsAAJArMoFAgCsAAJAuMoFAgC4AAJAwMoFAgDAAAJAnMmCAJwBgkCcygUCAJwCBQJAnMoFAgCcAAJArMoFAgCsAAJArMoFAgCsAAJAuMoFAgC4AAJAwMoFAgDAAAJApMmCAKQBgkCkygUCAKQCBQJApMoFAgCkAAJArMoFAgCsAAJArMoFAgCsAAJAuMoFAgC4AAJAwMoFAgDAAAJAnMmCAJwBgkCcygUCAJwCBQJAnMoFAgCcAAJArMoFAgCsAAJArMoFAgCsAAJAuMoFAgC4AAJAwMoFAgDAAAJApMmCAKQBgkCkygUCAKQCBQJApMoFAgCkAAJArMoFAgCsAAJArMoFAgCsAAJAuMoFAgC4AAJAwMoFAgDAAAJAnMmCAJwBgkCcygUCAJwCBQJAnMoFAgCcAAJArMoFAgCsAAJArMoFAgCsAAJAuMoFAgC4AAJAwMoFAgDAAAJApMmCAKQBgkCkygUCAKQCBQJApMoFAgCkAAJArMoFAgCsAAJArMoFAgCsAAJAuMoFAgC4AAJAwMoFAgDAAAJAnMmCAJwBgkCcygUCAJwCBQJAnMoFAgCcAAJArMoFAgCsAAJArMoFAgCsAAJAuMoFAgC4AAJAwMoFAgDAAAJApMmCAKQBgkCkygUCAKQCBQJApMoFAgCkAAJArMoFAgCsAAJArMoFAgCsAAJAuMoFAgC4AAJAwMoFAgDAAAJAnMmCAJwBgkCcygUCAJwCBQJAnMoFAgCcAAJArMoFAgCsAAJArMoFAgCsAAJAuMoFAgC4AAJAwMoFAgDAAAJApMmCAKQBgkCkygUCAKQCBQJApMoFAgCkAAJArMoFAgCsAAJArMoFAgCsAAJAuMoFAgC4AAJAwMoFAgDAAAJAnMmCAJwBgkCcygUCAJwCBQJAnMoFAgCcAAJArMoFAgCsAAJArMoFAgCsAAJAuMoFAgC4AAJAwMoFAgDAAAJAnMmCAJwBgkCcygUCAJwCBQJAnMoFAgCcAAJArMoFAgCsAAJArMoFAgCsAAJAuMoFAgC4AAJAwMoFAgDAAAJApMmCAKQBgkCkygUCAKQCBQJApMoFAgCkAAJArMoFAgCsAAJArMoFAgCsAAJAuMoFAgC4AAJAwMoFAgDAAAJApMmCAKQBgkCkygUCAKQCBQJApMoFAgCkAAJArMoFAgCsAAJArMoFAgCsAAJAuMoFAgC4AAJAwMoFAgDAAAJAnMmCAJwBgkCcygUCAJwCBQJAnMoFAgCcAAJArMoFAgCsAAJArMoFAgCsAAJAuMoFAgC4AAJAwMoFAgDAAAJApMmCAKQBgkCkygUCAKQCBQJApMoFAgCkAAJArMoFAgCsAAJArMoFAgCsAAJAuMoFAgC4AAJAwMoFAgDAAAJAnMmCAJwBgkCcygUCAJwCBQJAnMoFAgCcAAJArMoFAgCsAAJArMoFAgCsAAJAuMoFAgC4AAJAwMoFAgDAAAJApMmCAKQBgkCkygUCAKQCBQJApMoFAgCkAAJArMoFAgCsAAJArMoFAgCsAAJAuMoFAgC4AAJAwMoFAgDAAAJAnMmCAJwBgkCcygUCAJwCBQJAnMoFAgCcAAJArMoFAgCsAAJArMoFAgCsAAJAuMoFAgC4AAJAwMoFAgDAAAJApMmCAKQBgkCkygUCAKQCBQJApMoFAgCkAAJArMoFAgCsAAJArMoFAgCsAAJAuMoFAgC4AAJAwMoFAgDAAAJAnMmCAJwBgkCcygUCAJwCBQJAnMoFAgCcAAJArMoFAgCsAAJArMoFAgCsAAJAuMoFAgC4AAJAwMoFAgDAAAJApMmCAKQBgkCkygUCAKQCBQJApMoFAgCkAAJArMoFAgCsAAJArMoFAgCsAAJAuMoFAgC4AAJAwMoFAgDAAAJAnMmCAJwBgkCcygUCAJwCBQJAnMoFAgCcAAJArMoFAgCsAAJArMoFAgCsAAJAuMoFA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iSoAYJkqMmCJKgBgmSoyYIkqAGCZKjJgiSoAYJkqMmCJKgBgmSoyYIkqAGCZKjJgiSoAYJkqMmCJKgBgmSoyYIkqAGCZKjJgiSoAYJkqMmCJKgBgmSoyYIkqAGCZKjJgiSoAYJkqMmCJKgBgmSoyYIkqAGCZKjJgiSoAYJkqMmCJKgBgmSoyYIkqAGCZKjJgiSoAYJkqMmCJKgBgmSoyYIkqAGCZKjJgiSoAYJkqMmCJKgBgmSoyYIkqAGCZKjJgiSoAYJkqMmCJKgBgmSoyYIkqAGCZKjJgiSoAYJkqMmCJKgBgmSoyYIkqAGCZKjJgiSoAYJkqMmCJKgBgmSoyYIkqAGCZKjJgiSoAYJkqMmCJKgBgmSoyYIkqAGCZKjJgiSoAYJkqMmCJKgBgmSoyYIkqAGCZKjJgiSoAYJkqMmCJKgBgmSoyYIkqAGCZKjJgiSoAYJkqMmCJKgBgmSoyYIkqAGCZKjJgiSoAYJkqMmCJKgBgmSoyYIkqAGCZKjJgiSoAYJkqMmCJKgBgmSoyYIkqAGCZKjJgiSoAYJkqMmCJKgBgmSoyYIkqAGCZKjJgiSoAYJkqMmCJKgBgmSoyYIkqAGCZKjJgiSoAYJkqMmCJKgBgmSoyYIkqAGCZKjJgiSoAYJkqMmCJKgBgmSoyYIkqAGCZKjJgiSoAYJkqMmCJKgBgmSoyYIkqAGCZKjJgiSoAYJkqMmCJKgBgmSoyYIkqAGCZKjJgiSoAYJkqMmCJKgBgmSoyYIkqAGCZKjJgiSoAYJkqMmCJKgBgmSoyYIkqAGCZKjJgiSoAYJkqMmCJKgBgmSoyYIkqAGCZKjJgiSoAYJkqMmCJKgBgmSoyYIkqAGCZKjJgiSoAYJkqMmCJKgBgmSoyYIkqAGCZKjJgiSoAYJkqMmCJKgBgmSoyYIkqAGCZKjJgiSoAYJkqMmCJKgBgmSoyYIkqAGCZKjJgiSoAYJkqMmCJKgBgmSoyYIkqAGCZKjJgiSoAYJkqMmCJKgBgmSoyYIkqAGCZKjJgiSoAYJkqMmCJKgBgmSoyYIkqAGCZKjJgiSoAYJkqMmCJKgBgmSoyYIkqAGCZKjJgiSoAYJkqMmCJKgBgmSoyYIkqAGCZKjJgiSoAYJkqMmCJKgBgmSoyYIkqAGCZKjJgiSoAYJkqMmCJKgBgmSoyYIkqAGCZKjJgiSoAYJkqMmCJKgBgmSoyYIkqAGCZKjJgiSoAYJkqMmCJKgBgmSoyYIkqAGCZKjJgiSoAYJkqMmCJKgBgmSoyYIkqAGCZKjJgiSoAYJkqMmCJKgBgmSoyYIkqAGCZKjJgiSoAYJkqMmCJKgBgmSoyYIkqAGCZKjJgiSoAYJkqMmCJKgBgmSoyYIkqAGCZKjJgiSoAYJkqMmCJKgBgmSoyYIkqAGCZKjJgiSoAYJkqMmCJKgBgmSoyYIkqAGCZKjJgiSoAYJkqMmCJKgBgmSoyYIkqAGCZKjJgiSoAYJkqMmCJKgBgmSoyYIkqAGCZKjJgiSoAYJkqMmCJKgBgmSoyYIkqAGCZKjJgiSoAYJkqMmCJKgBgmSoyYIkqAGCZKjJgiSoAYJkqMmCJKgBgmSoyYIkqAGCZKjJgiSoAYJkqMmCJKgBgmSoyYIkqAGCZKjJgiSoAYJkqMmCJKgBgmSoyYIkqAGCZKjJgiSoAYJkqMmCJKgBgmSoyYIkqAGCZKjJgiSoAYJkqMmCJKgBgmSoyYIkqAGCZKjJgiSoAYJkqMmCJKgBgmSoyYIkqAGCZKjJgiSoAYJkqMmCJKgBgmSoyYIkqAGCZKjJgiSoAYJkqMmCJKgBgmSoyYIkqAGCZKjJgiSoAYJkqMmCJKgBgmSoyYIkqAGCZKjJgiSoAYJkqMmCJKgBgmSoyYIkqAGCZKjJgiSoAYJkqMmCJKgBgmSoyYIkqAGCZKjJgiSoAYJkqMmCJKgBgmSoyYIkqAGCZKjJgiSoAYJkqMmCJKgBgmSoyYIkqAGCZKjJgiSoAYJkqMmCJKgAA/y8ATVRyawAAA88A/wMMODA4IERydW0gS2l0AMkArQCZJiFgiSYAYJkmIWCJJgBgmSMhYIkjAIIgmSYhYIkmAIIgmSMhYIkjAIIgmSYhYIkmAIIgmSMhYIkjAIIgmSYhYIkmAIIgmSMhYIkjAIIgmSYhYIkmAIIgmSMhYIkjAIIgmSYhYIkmAIIgmSMhYIkjAIIgmSYhYIkmAIIgmSMhYIkjAIIgmSYhYIkmAIIgmSMhYIkjAIIgmSYhYIkmAIIgmSMhYIkjAIIgmSYhYIkmAIIgmSMhYIkjAIIgmSYhYIkmAIIgmSMhYIkjAIIgmSYhYIkmAIIgmSMhYIkjAIIgmSYhYIkmAIIgmSMhYIkjAIIgmSYhYIkmAIIgmSMhYIkjAIIgmSYhYIkmAIIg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";
@@ -2901,6 +2953,24 @@
         /* ---------------------------------------------------------- playback */
         function scheduler() {
           if (!actx || !song) return;
+          // A suspended or interrupted context has a frozen clock, so
+          // there is nothing to schedule against — and the loop position
+          // stays valid for the moment it resumes. Sit the tick out
+          // instead of grinding through notes against a stopped clock.
+          if (actx.state !== "running") return;
+          // If the scheduler stalled while the clock kept running (tab
+          // in the background, timers throttled), the next note can be
+          // minutes in the past. Don't discard thousands of late notes
+          // one by one — jump the loop origin so playback rejoins the
+          // song at the position "now" falls in its rotation.
+          if (song.duration > 0 && nextIdx < song.notes.length &&
+              loopStart + song.notes[nextIdx].start < actx.currentTime - 1) {
+            var elapsed = (actx.currentTime + 0.05 - loopStart) % song.duration;
+            if (elapsed < 0) elapsed = 0;
+            loopStart = actx.currentTime + 0.05 - elapsed;
+            nextIdx = 0;
+            while (nextIdx < song.notes.length && song.notes[nextIdx].start < elapsed) nextIdx++;
+          }
           var horizon = actx.currentTime + LOOKAHEAD;
           var guard = 0;
           while (guard++ < 100000) {
@@ -2917,15 +2987,22 @@
             nextIdx++;
           }
         }
+        function tryResume() {
+          if (!actx || actx.state === "running") return;
+          // Any state other than "running" — "suspended", or iOS's
+          // "interrupted" after a call or notification — needs an
+          // explicit resume; nothing restarts the context on its own.
+          try {
+            var p = actx.resume();
+            if (p && typeof p.catch === "function") p.catch(function () {});
+          } catch (e) { /* retried on the next start trigger */ }
+        }
         function startMusic() {
-          if (playing) {
-            if (actx && actx.state === "suspended") actx.resume();
-            return;
-          }
+          if (playing) { tryResume(); return; }
           try {
             if (!song) song = parseMidi(decodeMidi(MIDI_B64));
             if (!actx) buildGraph();
-            if (actx.state === "suspended") actx.resume();
+            tryResume();
             loopStart = actx.currentTime + 0.08;
             nextIdx = 0;
             playing = true;
@@ -2945,13 +3022,23 @@
             master.gain.linearRampToValueAtTime(muted ? 0 : 0.4, t + 0.06);
           }
         }
-        btn.addEventListener("click", function () { setMuted(!muted); });
+        btn.addEventListener("click", function () { startMusic(); setMuted(!muted); });
         // Start on arrival; if the browser blocks that, the first
         // interaction anywhere on the page starts it instead.
         window.addEventListener("pointerdown", startMusic, true);
         window.addEventListener("keydown", startMusic, true);
         window.addEventListener("touchend", startMusic, true);
         window.addEventListener("wheel", startMusic, { capture: true, passive: true });
+        // Coming back to the page is a start trigger too. The longer the
+        // page sits open looping, the more chances the browser or OS has
+        // to suspend the context (backgrounded tab, an interruption) or
+        // freeze the whole page in the back/forward cache — and none of
+        // the gestures above fire when the visitor simply returns to it.
+        document.addEventListener("visibilitychange", function () {
+          if (!document.hidden) startMusic();
+        });
+        window.addEventListener("pageshow", startMusic);
+        window.addEventListener("focus", startMusic);
         startMusic();
       })();
     </script>
