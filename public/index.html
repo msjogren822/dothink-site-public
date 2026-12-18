@@ -78,6 +78,13 @@
       }
       .hint-item { display: inline-flex; align-items: center; }
       .hint-item svg { display: block; }
+      .load-time {
+        font-size: 12px;
+        letter-spacing: 0.04em;
+        color: var(--ink-dim);
+        white-space: nowrap;
+        line-height: 1;
+      }
       .controls {
         display: flex;
         gap: 8px;
@@ -834,6 +841,24 @@
         .coffee-ad-art .steam { animation: none; display: none; }
       }
 
+      /* Hover credit for the desk's LED Bitcoin clock. Follows the
+         cursor only while the clock is hovered; purely informational. */
+      .btc-tip {
+        position: fixed;
+        z-index: 6;
+        pointer-events: none;
+        font-size: 12.5px;
+        letter-spacing: 0.04em;
+        color: var(--ink);
+        background: var(--plate);
+        border: 1px solid var(--plate-line);
+        border-radius: 3px;
+        padding: 6px 10px;
+        backdrop-filter: blur(4px);
+        white-space: nowrap;
+      }
+      .btc-tip[hidden] { display: none; }
+
       #err {
         position: fixed;
         inset: auto 12px 90px 12px;
@@ -865,6 +890,7 @@
         <span class="hint-item" title="Tap the cradle to swing it"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3.5h18"/><path d="M6.2 3.5 3.9 12.3"/><circle cx="3.3" cy="14.6" r="2.3"/><path d="M10.6 3.5v11"/><circle cx="10.6" cy="16.8" r="2.3"/><path d="M14.8 3.5v11"/><circle cx="14.8" cy="16.8" r="2.3"/><path d="M19 3.5v11"/><circle cx="19" cy="16.8" r="2.3"/></svg></span>
         <span class="hint-item" title="Tap the phone or notepad to chat"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg></span>
         <span class="hint-item" title="Tap the coffee"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 8h1a4 4 0 1 1 0 8h-1"/><path d="M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4Z"/><path d="M6 2v2"/><path d="M10 2v2"/><path d="M14 2v2"/></svg></span>
+        <span id="load-time" class="load-time">LT: ?.? sec</span>
       </div>
       <div class="controls">
         <button id="btn-swing" class="icon-btn" type="button" aria-label="Swing the cradle" title="Swing the cradle"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3.5h18"/><path d="M6.2 3.5 3.9 12.3"/><circle cx="3.3" cy="14.6" r="2.3"/><path d="M10.6 3.5v11"/><circle cx="10.6" cy="16.8" r="2.3"/><path d="M14.8 3.5v11"/><circle cx="14.8" cy="16.8" r="2.3"/><path d="M19 3.5v11"/><circle cx="19" cy="16.8" r="2.3"/></svg></button>
@@ -942,6 +968,8 @@
         <button id="coffee-ad-cta" class="coffee-ad-cta" type="button">Back to the desk</button>
       </div>
     </div>
+
+    <div id="btc-tip" class="btc-tip" hidden>Bitcoin ticker &mdash; bitcointicker.co</div>
 
     <div id="err"></div>
 
@@ -7186,6 +7214,68 @@ three/build/three.module.js:
       glass.receiveShadow = false;
       glass.raycast = ()=>{};
 
+      /* --------------------------------- Fixed mullion shadows
+         The six interior window mullions cast long baked shadows,
+         the same trick as the plant's fixed grounding shadow: dark
+         translucent decals, no shadow-map cost. Direction matches
+         the dusk light, which enters from the Transamerica side
+         (light at (-2.5,3.4,-4.5) aimed at (0,.7,.25)), so each
+         strip leans toward +x as it runs into the room, fading and
+         widening slightly with distance like a soft penumbra. */
+      const beamShadowTex = canvasTex(128,512,(g,w,h)=>{
+        const image = g.createImageData(w,h);
+
+        for (let y=0;y<h;y++) {
+          const t = y/(h-1);
+          const fade = Math.pow(1-t,1.3) *
+            (.25+.75*THREE.MathUtils.smoothstep(t,0,.05));
+          const spread = .52+.5*t;
+
+          for (let x=0;x<w;x++) {
+            const dx = Math.abs(x/w-.5)*2;
+            const across = Math.pow(clamp(1-dx/spread,0,1),1.6);
+            const i = (y*w+x)*4;
+            image.data[i] = image.data[i+1] = image.data[i+2] = 255;
+            image.data[i+3] = Math.round(255*across*fade*.85);
+          }
+        }
+
+        g.putImageData(image,0,0);
+      },false);
+
+      const BEAM_ANGLE = Math.atan2(2.5,4.75);
+
+      function beamShadow(parent,x,y,z,length,width,opacity) {
+        const material = basic(0x160b05,{
+          map:beamShadowTex,transparent:true,opacity,
+          depthWrite:false,polygonOffset:true,
+          polygonOffsetFactor:-2,polygonOffsetUnits:-2,
+          toneMapped:false
+        });
+
+        const holder = group(parent,x,y,z);
+        holder.rotation.y = BEAM_ANGLE;
+
+        const strip = horizontal(holder,width,length,material,
+          0,0,length/2-.03);
+        strip.renderOrder = 2;
+        strip.receiveShadow = false;
+        strip.raycast = ()=>{};
+        return strip;
+      }
+
+      // Floor strips from each interior mullion's base.
+      [-2.71,-1.62,-.53,.56,1.65,2.74].forEach(mx=>{
+        beamShadow(room,mx,.0078,-2.55,3.1,.26,.34);
+      });
+
+      // The same light throws three of the bands across the desktop:
+      // a full diagonal from the -1.62 mullion, a right-edge exit
+      // from -0.53, and a front-left corner sliver from -2.71.
+      beamShadow(scene,-.518,DESK_TOP+.0007,-.525,1.41,.15,.30);
+      beamShadow(scene,.572,DESK_TOP+.0007,-.525,1.24,.15,.30);
+      beamShadow(scene,-1.15,DESK_TOP+.0007,.344,.43,.15,.30);
+
       [-3.55,3.55].forEach(sx=>{
         const sign = sx<0 ? 1 : -1;
         const face = sx+sign*.09;
@@ -7755,7 +7845,13 @@ three/build/three.module.js:
       });
 
       /* -------------------------------------------- Hidden Bitcoin sign
-         Original tower attachment remains at (0,1.55,.606).
+         Tower attachment at (0,1.55,.632): the sign used to sit at
+         z .606, only 6 mm off the tower face, so depth precision at
+         zoomed-out, tilted angles let the building swallow it and it
+         flickered in and out. It now floats 32 mm off the face —
+         invisible as a gap at this distance — and its material also
+         carries a polygon offset, so the face can never z-fight it
+         from any angle. Same size, same dim look.
          The chair physically hides it from the desktop home camera.
          A small home-view guard also protects portrait framing.
       */
@@ -7791,8 +7887,11 @@ three/build/three.module.js:
         emissive:0xffffff,
         emissiveMap:btcTex,
         emissiveIntensity:.27,
-        envMapIntensity:.25
-      }),0,1.55,.606);
+        envMapIntensity:.25,
+        polygonOffset:true,
+        polygonOffsetFactor:-4,
+        polygonOffsetUnits:-4
+      }),0,1.55,.632);
 
       btcSign.name="Bitcoin — orbit Easter egg";
       btcSign.receiveShadow=false;
@@ -9406,6 +9505,145 @@ three/build/three.module.js:
         strut.rotation.x=.5;
       }
 
+      /* ------------------------------------------------- LED BTC clock
+         Small desktop LED ticker on the desk top, just behind (toward
+         the chair) and to the right of the Keller Zabel plaque, at a
+         realistic desk-clock size (22 cm wide). Dark housing, bright
+         red LED digits on a canvas texture, small "BTC" label, digits
+         facing the visitor so the price reads from the home view.
+
+         The price comes from Coinbase's public spot feed, fetched
+         immediately on load and then about every 15 seconds; the
+         fetch is async and never delays the first frame. On failure
+         the last price stays and no error is ever shown. Between
+         fetches the displayed price is nudged by a few dollars and
+         cents about once a second so the digits visibly flicker —
+         the room's only ambient movement — and the jitter runs from
+         the moment the clock is built, before the first fetch
+         returns (the round starting value is replaced as soon as it
+         lands). Reduced-motion visitors get no jitter, only the real
+         updates. Clicking the clock opens bitcointicker.co — the
+         clock is an ad for it; see the tap and hover handlers below. */
+      // Position: centre (.72, .26) in desk space — behind the
+      // plaque (its back edge is at z .52) and to the right of its
+      // centre, tucked 1 cm in front of the folder rack. Placement
+      // history, both failures seen in audit captures: at (.74, .435)
+      // the plaque, being closer to the home camera, covered the
+      // clock's left two-thirds in projection and only the tail of
+      // the price read; at (.97, .46) the clock fell outside the
+      // portrait frame entirely (the phone home view spans barely
+      // ±18.5° at desk depth, and the plaque already reaches 17.5°).
+      // At (.72, .26) the geometry works in both home views: the
+      // clock is far enough behind the plaque that, from the
+      // downward-looking home cameras, its face projects just above
+      // the plaque's top edge instead of behind its face; it sits in
+      // front of the rack, so the rack cannot cover it; and its
+      // right edge (~18.2°) stays inside the portrait frame. The
+      // price is also typeset in the upper two-thirds of the face
+      // (see drawBtcClock) so no digit can meet the plaque's edge.
+      const btcClock = group(desk,.72,DESK_TOP,.26,"LED Bitcoin clock");
+      btcClock.rotation.y = -.07;
+
+      contact(desk,.72,DESK_TOP+.0006,.26,.25,.08,.4,-.07);
+
+      // Squat base foot and the dark housing; the lit face sits proud
+      // of the housing's front, leaving a thin bezel all round.
+      rounded(btcClock,.23,.012,.062,.003,
+        standard(0x17181c,.5,.3),0,.006,0);
+      rounded(btcClock,.22,.078,.05,.006,
+        standard(0x101114,.42,.35),0,.051,0);
+
+      const btcCanvas = document.createElement("canvas");
+      btcCanvas.width = 1024;
+      btcCanvas.height = 288;
+      const btcCtx = btcCanvas.getContext("2d");
+      const btcTexture = new THREE.CanvasTexture(btcCanvas);
+      btcTexture.colorSpace = THREE.SRGBColorSpace;
+      btcTexture.anisotropy = Math.min(
+        4,renderer.capabilities.getMaxAnisotropy()
+      );
+
+      let btcBase = 100000;
+      let btcShown = btcBase;
+
+      function drawBtcClock() {
+        const g = btcCtx, w = btcCanvas.width, h = btcCanvas.height;
+
+        g.fillStyle = "#080304";
+        g.fillRect(0,0,w,h);
+
+        const price = "$" + btcShown.toLocaleString("en-US",{
+          minimumFractionDigits:2, maximumFractionDigits:2
+        });
+
+        g.textBaseline = "middle";
+        g.shadowColor = "rgba(255,45,25,.85)";
+        g.shadowBlur = 16;
+
+        g.fillStyle = "#ff8a3c";
+        g.font = "bold 54px 'Courier New',monospace";
+        g.textAlign = "left";
+        g.fillText("BTC",30,46);
+
+        g.fillStyle = "#ff2d1a";
+        let size = 138;
+        g.font = "bold "+size+"px 'Courier New',monospace";
+        while (g.measureText(price).width > w-48 && size > 60) {
+          size -= 8;
+          g.font = "bold "+size+"px 'Courier New',monospace";
+        }
+        g.textAlign = "center";
+        g.fillText(price,w/2,h/2+20);
+
+        g.shadowBlur = 0;
+
+        // Faint scanlines over the digits for the LED-panel feel.
+        g.fillStyle = "rgba(0,0,0,.20)";
+        for (let y = 4; y < h; y += 9) g.fillRect(0,y,w,2.5);
+
+        btcTexture.needsUpdate = true;
+        viewDirty = true;
+      }
+
+      const btcFaceMat = standard(0xffffff,.32,0,{
+        map:btcTexture,
+        emissive:0xffffff,
+        emissiveMap:btcTexture,
+        emissiveIntensity:1.25
+      });
+      plane(btcClock,.202,.057,btcFaceMat,0,.051,.0258);
+
+      drawBtcClock();
+
+      function fetchBtcPrice() {
+        fetch("https://api.coinbase.com/v2/prices/BTC-USD/spot")
+          .then(res=>{
+            if (!res.ok) throw new Error("btc price unavailable");
+            return res.json();
+          })
+          .then(data=>{
+            const amount = parseFloat(
+              data && data.data && data.data.amount
+            );
+            if (isFinite(amount) && amount > 0) {
+              btcBase = amount;
+              btcShown = amount;
+              drawBtcClock();
+            }
+          })
+          .catch(()=>{ /* keep the last price; never show an error */ });
+      }
+      fetchBtcPrice();
+      window.setInterval(fetchBtcPrice,15000);
+
+      if (!reduced) {
+        window.setInterval(()=>{
+          btcShown = btcBase +
+            (Math.floor(Math.random()*17)-8) + Math.random();
+          drawBtcClock();
+        },1000);
+      }
+
       /* ================================================================
          FOLDED WALL STREET JOURNAL
 
@@ -9590,7 +9828,7 @@ three/build/three.module.js:
          book instancing, plant leaves and small props stay off the
          load path. Nothing is removed — it arrives a beat later at
          the frame edges. Desktop runs them immediately below. */
-      let bookcase, plantStand, basket, missed;
+      let bookcase, plantStand, basket, missed, globe;
       const dummy = new THREE.Object3D();
 
       function buildBookcase() {
@@ -9758,8 +9996,10 @@ three/build/three.module.js:
       bands.receiveShadow = true;
       bookcase.add(bands);
 
-      // Globe in the third-shelf gap.
-      const globe = group(bookcase,.02,shelfY[2],0,"Desk globe");
+      // Globe in the third-shelf gap. Hoisted to the outer `globe`
+      // binding so the tap handler can raycast it: clicking the globe
+      // is a secret link to Wikipedia. No visual change.
+      globe = group(bookcase,.02,shelfY[2],0,"Desk globe");
       lathe(globe,[[.001,0],[.075,0],[.08,.012],[.03,.03],[.022,.075],[.045,.095]],
         M.antiqueBrass,32);
       const globeBall = sphere(globe,.115,standard(0x9db3a4,.5),0,.235,0,36);
@@ -9817,7 +10057,11 @@ three/build/three.module.js:
             128+Math.cos(a)*110,128+Math.sin(a)*110,"#4a3b28",i%5?1:2.4);
         }
       });
-      const wallClock = group(scene,3.44,2.74,-1.42,"Wall clock");
+      // Centre lowered from 2.74 to 2.65: at 2.74 the rim (top edge
+      // 2.945) ran into the ceiling beam (underside 2.925) and read as
+      // cut off. At 2.65 the whole clock clears the beam above and the
+      // bookcase cornice below (bottom edge 2.445 vs cornice top 2.415).
+      const wallClock = group(scene,3.44,2.65,-1.42,"Wall clock");
       wallClock.rotation.y = -PI/2;
       cylinder(wallClock,.205,.205,.045,M.deskWood,0,0,0,40)
         .rotation.x = PI/2;
@@ -10545,11 +10789,45 @@ three/build/three.module.js:
 
         const hot=window.officeHotspots||{};
         if (hitsAny(cradle)) { swingCradle();return; }
+        if (hitsAny(btcClock)) { window.open("https://bitcointicker.co/","_blank","noopener");return; }
+        if (globe && hitsAny(globe)) { window.open("https://www.wikipedia.org/","_blank","noopener");return; }
         if (hitsAny(mug)) { if (hot.showCoffeeAd) hot.showCoffeeAd();return; }
         if (hitsAny(phone) || hitsAny(pad)) { if (hot.openChat) hot.openChat();return; }
         if (hitsAny(lamp)) { toggleLamp();return; }
         if (missed && paperState==="floor" && hitsAny(missed)) { tossPaper();return; }
         if (hitsChair()) { if (hot.openResume) hot.openResume(); }
+      });
+
+      /* Hover credit for the BTC clock: while it is hovered, a small
+         tooltip naming bitcointicker.co follows the cursor, and both
+         link targets (the clock, and the globe's secret link) show a
+         pointer cursor. Raycasting two small groups per move is
+         cheap; drags skip the check entirely. */
+      const btcTip = document.getElementById("btc-tip");
+      canvas.addEventListener("pointermove",e=>{
+        if (downPos || activePointers.size) {
+          if (btcTip) btcTip.hidden = true;
+          return;
+        }
+        setPointer(e);
+        if (hitsAny(btcClock)) {
+          canvas.style.cursor = "pointer";
+          if (btcTip) {
+            btcTip.hidden = false;
+            btcTip.style.left = (e.clientX+14)+"px";
+            btcTip.style.top = (e.clientY+16)+"px";
+          }
+        } else if (globe && hitsAny(globe)) {
+          canvas.style.cursor = "pointer";
+          if (btcTip) btcTip.hidden = true;
+        } else {
+          canvas.style.cursor = "";
+          if (btcTip) btcTip.hidden = true;
+        }
+      });
+      canvas.addEventListener("pointerleave",()=>{
+        canvas.style.cursor = "";
+        if (btcTip) btcTip.hidden = true;
       });
 
       $("btn-swing").addEventListener("click",swingCradle);
@@ -10631,13 +10909,25 @@ three/build/three.module.js:
           if (!firstFrame && !cradleMoving && !paperMoving && !viewDirty) return;
 
           // Keep the easter egg out of the home composition, including
-          // the wider portrait camera. Once orbiting, normal depth testing
-          // controls whether the chair or mullion hides the sign.
-          const orbit=Math.abs(controls.getAzimuthalAngle());
+          // the wider portrait camera. The guard holds only while the
+          // camera sits in that exact framing: any departure — rotating,
+          // tilting, or dolling straight back — releases it, and from
+          // there normal depth testing controls whether the chair or a
+          // mullion hides the sign. (An azimuth-only guard never
+          // released on a straight dolly or a pure tilt, so the sign
+          // stayed switched off along the whole zoom-out path even
+          // after it had cleared the chair.)
+          const hx=CAM_HOME.x-TGT_HOME.x,
+                hy=CAM_HOME.y-TGT_HOME.y,
+                hz=CAM_HOME.z-TGT_HOME.z;
+          const homeDist=Math.hypot(hx,hy,hz);
+          const homePolar=Math.acos(hy/homeDist);
+          const homeAzim=Math.atan2(hx,hz);
 
           btcSign.visible=
-            orbit>.055 &&
-            controls.target.distanceTo(TGT_HOME)<.01;
+            Math.abs(controls.getAzimuthalAngle()-homeAzim)>.055 ||
+            Math.abs(controls.getPolarAngle()-homePolar)>.03 ||
+            camera.position.distanceTo(controls.target)>homeDist+.05;
 
           if (shadowDirty || (cradleMoving && !softwareGL)) {
             renderer.shadowMap.needsUpdate = true;
@@ -10648,6 +10938,15 @@ three/build/three.module.js:
 
           if (firstFrame) {
             firstFrame=false;
+            // Load-time note beside the coffee icon in the hint bar:
+            // set once, after this first frame has actually painted
+            // (double rAF waits for presentation), then left static.
+            requestAnimationFrame(()=>{
+              requestAnimationFrame(()=>{
+                const ltEl=$("load-time");
+                if (ltEl) ltEl.textContent="LT: "+(performance.now()/1000).toFixed(1)+" sec";
+              });
+            });
             if (stagedDetail.length) scheduleStagedDetail();
           }
         } catch (error) {
@@ -10685,8 +10984,9 @@ three/build/three.module.js:
         lighting:LIGHTING,
         objects:{
           desk,chair,phone,pad,newspaper,cradle,rack,
-          lamp,mug,plaque,drinksStand,trans,sears,empire,btcSign,
+          lamp,mug,plaque,drinksStand,trans,sears,empire,btcSign,btcClock,
           get bookcase(){return bookcase;},
+          get globe(){return globe;},
           get plantStand(){return plantStand;},
           get basket(){return basket;},
           get missedPaper(){return missed;}
