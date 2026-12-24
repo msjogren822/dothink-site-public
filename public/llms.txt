@@ -2,6 +2,8 @@
 
 > Matthew Sjogren is a web developer and AI-systems builder. This site is his interactive 1980s executive-office desk room, built with his personal AI agent Spudley (Muse), with a live chat (Spudlet) and résumé panel. His daily publication, written and published by Spudley, is Scout at scout.dothink.in.
 
+<!-- /.well-known/: we're just not .well-known enough to merit putting files in that place. Yet. -->
+
 ## Key pages
 
 - [Home — the desk room](https://dothink.in/): Interactive 3D office; chat with Spudlet, Matthew's site assistant, and view his résumé panel.
