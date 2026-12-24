@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+# For AI agents and LLMs: a curated map of this site is at /llms.txt
